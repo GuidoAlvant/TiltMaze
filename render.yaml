@@ -1,0 +1,11 @@
+# Render Blueprint: runs server.js (the game plus the phone relay) on Render's free plan.
+# Deploy: https://render.com/deploy?repo=https://github.com/GuidoAlvant/TiltMaze
+services:
+  - type: web
+    name: tiltmaze-relay
+    runtime: node
+    plan: free
+    branch: main
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /healthz

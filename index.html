@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="relay" content="">
+<meta name="relay" content="wss://tiltmaze-relay.onrender.com/ws">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Tilt Maze</title>
 <!-- Installable web app: "Add to Home Screen" opens the game without browser bars -->
@@ -918,8 +918,10 @@ const remoteFresh = () => remote.paired && performance.now() - remote.last < REM
 
 // The relay can live apart from the game (game on GitHub Pages, relay on a small Node host):
 // set <meta name="relay" content="wss://relay.example.com/ws"> or add ?relay=wss://... to the address.
-const RELAY = new URLSearchParams(location.search).get('relay') || document.querySelector('meta[name=relay]')?.content || '';
+// The meta relay is only used where the page itself can't relay (GitHub Pages, a local file);
+// when the page comes from server.js (npm start, Render) it uses that same server.
 const STATIC_HOST = /\.github\.io$/.test(location.hostname) || location.protocol === 'file:';
+const RELAY = new URLSearchParams(location.search).get('relay') || (STATIC_HOST && document.querySelector('meta[name=relay]')?.content) || '';
 function wsUrl() { return RELAY || (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws'; }
 function padUrl(code) {
   const base = location.href.replace(/[?#].*$/, '').replace(/[^/]*$/, '');
@@ -985,10 +987,12 @@ function hostConnect() {
     updatePhoneButton();
     if (!remote.want) return;
     // the room dies with the socket, so a reconnect gets a new code
-    setPairStatus(had ? 'Lost the connection. Getting a new code…' : 'Cannot reach the game server.');
+    // a free host sleeps when idle and takes up to a minute to wake, so keep trying for about 90 s
     showPair('');
-    if (remote.retry++ < 4) setTimeout(() => { if (remote.want && !remote.ws) hostConnect(); }, 600 * 2 ** remote.retry);
-    else { setPairStatus('Cannot reach the game server. Is it running?'); $('btnPairNew').hidden = false; }
+    if (remote.retry++ < 12) {
+      setPairStatus(had ? 'Lost the connection. Getting a new code…' : 'Waking up the relay server. This can take up to a minute…');
+      setTimeout(() => { if (remote.want && !remote.ws) hostConnect(); }, Math.min(10000, 600 * 2 ** remote.retry));
+    } else { setPairStatus('Cannot reach the relay server. Try again in a moment.'); $('btnPairNew').hidden = false; }
   };
   updatePhoneButton();
 }

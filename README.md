@@ -49,6 +49,12 @@ npm start          # game and relay on http://localhost:8080
 npm test           # relay tests
 ```
 
+### Hosting the relay on Render (free)
+
+`render.yaml` describes the server for Render. Click [Deploy to Render](https://render.com/deploy?repo=https://github.com/GuidoAlvant/TiltMaze), sign in with GitHub and press **Deploy Blueprint**. The server comes up at `https://tiltmaze-relay.onrender.com`. That address serves the whole game too, so it works with a phone straight away, and the GitHub Pages copy uses it as its relay (the `relay` meta tag in `index.html` and `pad.html`). If Render gives the service a different address, change those two meta tags to match.
+
+On the free plan the server sleeps after 15 minutes without visitors and takes up to a minute to wake. The pairing panel waits and says so.
+
 Phones only share tilt with https pages, so the phone needs an https address that reaches the server, for example `cloudflared tunnel --url http://localhost:8080`. To keep the game on GitHub Pages and run only the relay elsewhere, set `<meta name="relay" content="wss://your-relay/ws">` in `index.html` and `pad.html`. See [docs/phone-controller.md](docs/phone-controller.md) for the design.
 
 ## Levels
