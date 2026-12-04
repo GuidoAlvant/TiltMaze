@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="relay" content="">
+<meta name="relay" content="wss://tiltmaze-relay.onrender.com/ws">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#111214">
 <title>Tilt Maze controller</title>
@@ -91,7 +91,10 @@ function setStatus(text, live) { $('status').textContent = text; $('status').cla
 // ---------- connection ----------
 // The relay can live elsewhere (e.g. game on GitHub Pages, relay on a small Node host):
 // set <meta name="relay" content="wss://relay.example.com/ws"> or add ?relay=wss://... to the address.
-const RELAY = new URLSearchParams(location.search).get('relay') || document.querySelector('meta[name=relay]')?.content || '';
+// The meta relay is only used where the page itself can't relay (GitHub Pages, a local file);
+// when the page comes from server.js (npm start, Render) it uses that same server.
+const STATIC_HOST = /\.github\.io$/.test(location.hostname) || location.protocol === 'file:';
+const RELAY = new URLSearchParams(location.search).get('relay') || (STATIC_HOST && document.querySelector('meta[name=relay]')?.content) || '';
 function wsUrl() { return RELAY || (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws'; }
 function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
 
@@ -109,7 +112,7 @@ function connect() {
   };
   ws.onclose = () => {
     if (!wantOpen) return;
-    setStatus('Reconnecting');
+    setStatus(retry > 2 ? 'Waking the server' : 'Reconnecting');
     setTimeout(() => { if (wantOpen) connect(); }, Math.min(4000, 400 * 2 ** retry++));
   };
 }

@@ -35,6 +35,7 @@ function serveStatic(req, res) {
   let url;
   try { url = new URL(req.url, 'http://x'); } catch { res.writeHead(400).end(); return; }
   let p = decodeURIComponent(url.pathname);
+  if (p === '/healthz') { res.writeHead(200, { 'content-type': 'text/plain' }).end('ok'); return; }
   if (p === '/') p = '/index.html';
   if (p === '/pad' || p === '/p') p = '/pad.html';
   if (!FILES.has(p)) { res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found'); return; }
