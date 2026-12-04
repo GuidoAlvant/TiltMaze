@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="relay" content="">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#111214">
+<title>Tilt Maze controller</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;800&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#111214;--soft:rgba(255,255,255,.6);--brass:#c8913a;--brass-hi:#e9b964;
+  --f-ui:"Archivo",system-ui,-apple-system,"Segoe UI",sans-serif;--f-mono:"JetBrains Mono",ui-monospace,monospace;color-scheme:dark}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--ink);color:#fff;font-family:var(--f-ui);overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+main{box-sizing:border-box;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;
+  padding:calc(16px + env(safe-area-inset-top,0px)) calc(16px + env(safe-area-inset-right,0px)) calc(16px + env(safe-area-inset-bottom,0px)) calc(16px + env(safe-area-inset-left,0px));text-align:center}
+h1{margin:0;font-size:22px;font-weight:800;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
+.mark{width:16px;height:16px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#a3a8b0 45%,#25282c)}
+p{margin:0;color:var(--soft);font-size:14px;line-height:1.45;max-width:340px}
+.code{font:500 34px/1 var(--f-mono);letter-spacing:.3em;text-transform:uppercase;text-align:center;width:6.2em;padding:12px 0 12px .3em;
+  border-radius:12px;border:1.5px solid rgba(255,255,255,.3);background:rgba(255,255,255,.06);color:#fff}
+.code:focus{outline:2px solid var(--brass);outline-offset:2px}
+.pill{font:600 15px/1 var(--f-ui);color:var(--ink);background:var(--brass);border:0;border-radius:999px;padding:13px 20px;cursor:pointer}
+.pill.ghost{background:rgba(255,255,255,.12);color:#fff}
+.pill:disabled{opacity:.5}
+.err{color:#ffb4a8}
+.status{font:500 11px/1 var(--f-mono);text-transform:uppercase;letter-spacing:.1em;padding:6px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.25);color:var(--soft)}
+.status.live{color:var(--ink);background:var(--brass-hi);border-color:transparent}
+
+#play{gap:14px}
+.level{position:relative;width:min(46vmin,220px);height:min(46vmin,220px);border-radius:50%;background:radial-gradient(circle,#eef5d2,#b7cd78);box-shadow:inset 0 0 0 3px rgba(0,0,0,.3)}
+.level::after{content:"";position:absolute;inset:34%;border-radius:50%;border:1.5px solid rgba(0,0,0,.4)}
+.bubble{position:absolute;left:50%;top:50%;width:26%;height:26%;transform:translate(-50%,-50%);border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,#fff,rgba(255,255,255,.55));box-shadow:0 0 0 1.5px rgba(0,0,0,.3)}
+.read{font:500 13px/1.4 var(--f-mono);font-variant-numeric:tabular-nums;color:var(--soft)}
+.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.jump{--c:0;width:104px;height:104px;border-radius:50%;border:0;padding:6px;touch-action:none;
+  background:conic-gradient(var(--brass-hi) calc(var(--c) * 1turn),rgba(255,255,255,.18) 0)}
+.jump span{display:grid;place-items:center;width:100%;height:100%;border-radius:50%;background:radial-gradient(circle at 40% 32%,#43474d,#1b1c1f 72%);
+  color:#fff;font:700 11px/1.25 var(--f-ui);text-transform:uppercase;letter-spacing:.09em}
+.jump.charging span{transform:scale(.93)}
+@media (orientation:landscape){#play{flex-direction:row;gap:28px}#play .col{display:flex;flex-direction:column;align-items:center;gap:12px}}
+</style>
+</head>
+<body>
+<main id="join">
+  <h1><span class="mark"></span>Tilt Maze controller</h1>
+  <p>Type the code shown on the game screen. Your phone becomes the board: tilt it to roll the ball.</p>
+  <input id="code" class="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text" aria-label="Room code" placeholder="····">
+  <button id="btnJoin" class="pill" type="button">Connect</button>
+  <p id="joinMsg" class="err" hidden></p>
+</main>
+
+<main id="play" hidden>
+  <div class="col">
+    <span id="status" class="status">Connecting</span>
+    <div class="level" aria-hidden="true"><div class="bubble" id="bubble"></div></div>
+    <div class="read" id="read">Hold the phone flat, screen up</div>
+  </div>
+  <div class="col">
+    <button id="jump" class="jump" type="button" aria-label="Hop: hold, then release"><span>Hold<br>&amp; release</span></button>
+    <div class="row">
+      <button id="btnLevel" class="pill ghost" type="button">Set level</button>
+      <button id="btnReset" class="pill ghost" type="button">Restart</button>
+    </div>
+    <p id="playMsg" hidden></p>
+  </div>
+</main>
+
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const SEND_HZ = 40;            // tilt updates per second sent to the game screen
+const MAX_DEG = 15;            // matches the game's max tilt, for the bubble display
+const CHARGE_MS = 900;
+
+const params = new URLSearchParams(location.search);
+const codeEl = $('code');
+codeEl.value = (params.get('room') || '').toUpperCase().slice(0, 4);
+
+let ws = null, code = '', wantOpen = false, retry = 0;
+const tilt = { n: 0, e: 0, rawN: 0, rawE: 0, zeroN: 0, zeroE: 0, got: false, dirty: false };
+let lastSent = 0, lastJank = 0, wakeLock = null, noDataShown = false;
+
+function showMsg(el, text) { el.textContent = text; el.hidden = !text; }
+function setStatus(text, live) { $('status').textContent = text; $('status').classList.toggle('live', !!live); }
+
+// ---------- connection ----------
+// The relay can live elsewhere (e.g. game on GitHub Pages, relay on a small Node host):
+// set <meta name="relay" content="wss://relay.example.com/ws"> or add ?relay=wss://... to the address.
+const RELAY = new URLSearchParams(location.search).get('relay') || document.querySelector('meta[name=relay]')?.content || '';
+function wsUrl() { return RELAY || (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws'; }
+function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+
+function connect() {
+  wantOpen = true;
+  setStatus('Connecting');
+  ws = new WebSocket(wsUrl());
+  ws.onopen = () => { retry = 0; send({ t: 'join', code }); };
+  ws.onmessage = ev => {
+    let m; try { m = JSON.parse(ev.data); } catch { return; }
+    if (m.t === 'joined') { setStatus('Connected', true); showMsg($('playMsg'), ''); }
+    else if (m.t === 'error' && m.reason === 'no-room') { wantOpen = false; backToJoin('No game screen uses that code. Check the code on the screen and try again.'); }
+    else if (m.t === 'host-gone') { wantOpen = false; backToJoin('The game screen closed. Open the game again and enter its new code.'); }
+    else if (m.t === 'replaced') { wantOpen = false; backToJoin('Another phone took over this game.'); }
+  };
+  ws.onclose = () => {
+    if (!wantOpen) return;
+    setStatus('Reconnecting');
+    setTimeout(() => { if (wantOpen) connect(); }, Math.min(4000, 400 * 2 ** retry++));
+  };
+}
+
+function backToJoin(msg) {
+  if (ws) { ws.onclose = null; ws.close(); ws = null; }
+  stopSensors();
+  $('play').hidden = true; $('join').hidden = false;
+  showMsg($('joinMsg'), msg);
+}
+
+// ---------- sensors (same axis mapping as the game's own tilt sensor) ----------
+function screenAngle() {
+  if (screen.orientation && typeof screen.orientation.angle === 'number') return screen.orientation.angle;
+  return typeof window.orientation === 'number' ? window.orientation : 0;
+}
+function onOrientation(ev) {
+  if (ev.beta == null || ev.gamma == null) return;
+  if (!tilt.got && noDataShown) showMsg($('playMsg'), '');
+  tilt.got = true;
+  const b = ev.beta, g = ev.gamma, a = ((screenAngle() % 360) + 360) % 360;
+  let n, e;
+  if (a === 90) { n = g; e = b; }
+  else if (a === 270) { n = -g; e = -b; }
+  else if (a === 180) { n = b; e = -g; }
+  else { n = -b; e = g; }
+  tilt.rawN = n; tilt.rawE = e;
+  tilt.n = n - tilt.zeroN; tilt.e = e - tilt.zeroE;
+  tilt.dirty = true;
+}
+function onMotion(ev) {
+  const a = ev.acceleration;
+  if (!a || a.z == null) return;
+  const now = performance.now(), JANK_MIN = 4;
+  if (a.z > JANK_MIN && now - lastJank > 450) {
+    lastJank = now;
+    send({ t: 'launch', s: Math.min(1, (a.z - JANK_MIN) / 14) });
+    buzz(20);
+  }
+}
+async function startSensors() {
+  try {
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      if (await DeviceOrientationEvent.requestPermission() !== 'granted') throw new Error('denied');
+    }
+    if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+      await DeviceMotionEvent.requestPermission();
+    }
+  } catch {
+    return 'Motion access was declined. Allow motion access for this site in your browser settings, then reload.';
+  }
+  addEventListener('deviceorientation', onOrientation);
+  addEventListener('devicemotion', onMotion);
+  keepAwake();
+  return '';
+}
+function stopSensors() {
+  removeEventListener('deviceorientation', onOrientation);
+  removeEventListener('devicemotion', onMotion);
+  try { wakeLock?.release(); } catch {}
+  wakeLock = null;
+}
+// keep the screen on while playing; not awaited, since some browsers never settle the request
+function keepAwake() {
+  if (!navigator.wakeLock || wakeLock) return;
+  navigator.wakeLock.request('screen').then(l => { wakeLock = l; l.addEventListener('release', () => { wakeLock = null; }); }, () => {});
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && !$('play').hidden) keepAwake();
+});
+function buzz(ms) { try { navigator.vibrate?.(ms); } catch {} }
+
+// ---------- join ----------
+codeEl.addEventListener('input', () => { codeEl.value = codeEl.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4); });
+codeEl.addEventListener('keydown', e => { if (e.key === 'Enter') $('btnJoin').click(); });
+$('btnJoin').addEventListener('click', async () => {
+  code = codeEl.value.trim().toUpperCase();
+  if (code.length !== 4) { showMsg($('joinMsg'), 'The code has 4 characters.'); return; }
+  if (!window.isSecureContext) {
+    showMsg($('joinMsg'), 'Phones only share tilt with secure (https) pages. Open this controller through an https address.');
+    return;
+  }
+  // permission prompts must come straight from this tap
+  const err = await startSensors();
+  if (err) { showMsg($('joinMsg'), err); return; }
+  showMsg($('joinMsg'), '');
+  $('join').hidden = true; $('play').hidden = false;
+  params.set('room', code); history.replaceState(null, '', '?' + params);
+  connect();
+  setTimeout(() => { if (!tilt.got) { noDataShown = true; showMsg($('playMsg'), 'No tilt data yet. This phone or browser may not have a tilt sensor.'); } }, 1500);
+});
+
+// ---------- buttons ----------
+$('btnLevel').addEventListener('click', () => {
+  tilt.zeroN = tilt.rawN; tilt.zeroE = tilt.rawE;
+  tilt.n = tilt.e = 0; tilt.dirty = true; buzz(15);
+});
+$('btnReset').addEventListener('click', () => { send({ t: 'reset' }); buzz(15); });
+
+let charge = null;
+const jumpEl = $('jump');
+const chargeLevel = () => charge ? Math.min(1, (performance.now() - charge) / CHARGE_MS) : 0;
+jumpEl.addEventListener('pointerdown', e => { e.preventDefault(); jumpEl.setPointerCapture(e.pointerId); charge = performance.now(); });
+jumpEl.addEventListener('pointerup', () => { if (charge == null) return; send({ t: 'launch', s: chargeLevel() }); charge = null; buzz(25); });
+jumpEl.addEventListener('pointercancel', () => { charge = null; });
+jumpEl.addEventListener('contextmenu', e => e.preventDefault());
+
+// ---------- send loop ----------
+const r1 = v => Math.round(v * 10) / 10;
+function frame(t) {
+  // send at a steady rate while tilting, plus a keep-alive every 250 ms so the game knows the phone is still there
+  if (tilt.got && (tilt.dirty || t - lastSent > 250) && t - lastSent >= 1000 / SEND_HZ) {
+    send({ t: 'o', n: r1(tilt.n), e: r1(tilt.e) });
+    lastSent = t; tilt.dirty = false;
+  }
+  const cn = Math.max(-MAX_DEG, Math.min(MAX_DEG, tilt.n)), ce = Math.max(-MAX_DEG, Math.min(MAX_DEG, tilt.e));
+  $('bubble').style.transform = `translate(calc(-50% + ${(-ce / MAX_DEG * 140).toFixed(0)}%), calc(-50% + ${(cn / MAX_DEG * 140).toFixed(0)}%))`;
+  if (tilt.got) $('read').textContent = `N–S ${cn >= 0 ? 'N' : 'S'} ${Math.abs(cn).toFixed(1)}°   E–W ${ce >= 0 ? 'E' : 'W'} ${Math.abs(ce).toFixed(1)}°`;
+  jumpEl.style.setProperty('--c', chargeLevel().toFixed(3));
+  jumpEl.classList.toggle('charging', charge != null);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+if (codeEl.value.length === 4) $('btnJoin').focus();
+})();
+</script>
+</body>
+</html>

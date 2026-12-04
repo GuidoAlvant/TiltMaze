@@ -37,6 +37,20 @@ On a phone, play in landscape. The tilt sensor needs the page to be served over 
 
 `manifest.webmanifest` and the icons in `icons/` make the game installable.
 
+## Play with your phone as the controller
+
+Open the game on a big screen, click **Play with phone**, and scan the QR code with your phone. The phone becomes the board: tilt it to roll the ball, flick it upward (or hold and release the button) to hop.
+
+The phone and the screen talk through a small relay server in `server.js` (Node, one dependency). GitHub Pages only serves static files, so the phone pairing needs that server running somewhere:
+
+```sh
+npm install
+npm start          # game and relay on http://localhost:8080
+npm test           # relay tests
+```
+
+Phones only share tilt with https pages, so the phone needs an https address that reaches the server, for example `cloudflared tunnel --url http://localhost:8080`. To keep the game on GitHub Pages and run only the relay elsewhere, set `<meta name="relay" content="wss://your-relay/ws">` in `index.html` and `pad.html`. See [docs/phone-controller.md](docs/phone-controller.md) for the design.
+
 ## Levels
 
 There are four levels: Warm-up, First holes, Switchbacks and Labyrinth. Each maze is generated from a fixed seed in the `LEVELS` list in `index.html`, so it is the same every time. Change `cols`, `rows`, `seed`, `loops` (extra openings), `holes` (holes in dead ends) or `traps` (holes on the outer corner of turns) to make new ones.
