@@ -1,0 +1,586 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Tilt Maze</title>
+<style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#faf9f5;color:#141413}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;800&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+/* Layout: full-bleed 3D room; controls pinned to the corners of a landscape phone (launch pad left, joystick right). */
+:root{
+  --paper:#ffffff;
+  --ink:#111214;
+  --ink-soft:#5b5f66;
+  --glass:rgba(17,18,20,.86);
+  --brass:#c8913a;
+  --brass-hi:#e9b964;
+  --line:rgba(17,18,20,.16);
+  --f-ui:"Archivo",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+  color-scheme:light;
+}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--f-ui);overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+#stage{position:fixed;inset:0}
+#stage canvas{display:block;outline:none}
+
+.bar{position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;
+  padding:calc(10px + env(safe-area-inset-top,0px)) calc(12px + env(safe-area-inset-right,0px)) 0 calc(12px + env(safe-area-inset-left,0px));pointer-events:none}
+.bar>*{pointer-events:auto}
+.brand{display:flex;align-items:center;gap:8px;font-weight:800;font-size:16px;letter-spacing:-.01em}
+.mark{width:15px;height:15px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#a3a8b0 45%,#25282c)}
+.chip{font:500 10.5px/1 var(--f-mono);text-transform:uppercase;letter-spacing:.08em;padding:5px 8px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.85);color:var(--ink-soft)}
+.chip.live{color:var(--ink);border-color:var(--ink)}
+.actions{display:flex;gap:6px;flex-wrap:wrap}
+.pill{font:600 13px/1 var(--f-ui);color:#fff;background:var(--glass);border:0;border-radius:999px;padding:9px 13px;cursor:pointer;white-space:nowrap}
+.pill:focus-visible,.jump:focus-visible{outline:2px solid var(--brass);outline-offset:2px}
+.pill.on,.toggle[aria-pressed="true"]{background:var(--brass);color:var(--ink)}
+.pill.icon{width:32px;padding:9px 0;text-align:center}
+
+.side{position:fixed;bottom:calc(14px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;align-items:center;gap:10px}
+.side.left{left:calc(14px + env(safe-area-inset-left,0px))}
+.side.right{right:calc(14px + env(safe-area-inset-right,0px))}
+
+.jump{--c:0;width:116px;height:116px;border-radius:50%;border:0;padding:6px;cursor:pointer;touch-action:none;
+  background:conic-gradient(var(--brass-hi) calc(var(--c) * 1turn),rgba(17,18,20,.22) 0)}
+.jump span{display:grid;place-items:center;width:100%;height:100%;border-radius:50%;text-align:center;
+  background:radial-gradient(circle at 40% 32%,#43474d,#111214 72%);color:#fff;font:700 11px/1.25 var(--f-ui);text-transform:uppercase;letter-spacing:.09em;transition:transform .08s}
+.jump.charging span{transform:scale(.93)}
+
+.joy{position:relative;width:150px;height:150px;border-radius:50%;touch-action:none;cursor:grab;
+  background:radial-gradient(circle,rgba(17,18,20,.5) 0 29%,rgba(17,18,20,.8) 30% 100%);
+  box-shadow:inset 0 0 0 2px rgba(255,255,255,.22),0 8px 24px rgba(0,0,0,.18)}
+.knob{position:absolute;left:50%;top:50%;width:62px;height:62px;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none;
+  background:radial-gradient(circle at 35% 30%,#fff3d6,var(--brass-hi) 30%,var(--brass) 62%,#7a5520);box-shadow:0 6px 14px rgba(0,0,0,.35)}
+.joy i{position:absolute;font:500 10px/1 var(--f-mono);font-style:normal;color:rgba(255,255,255,.7)}
+.joy .n{top:9px;left:50%;transform:translateX(-50%)}
+.joy .s{bottom:9px;left:50%;transform:translateX(-50%)}
+.joy .e{right:10px;top:50%;transform:translateY(-50%)}
+.joy .w{left:10px;top:50%;transform:translateY(-50%)}
+
+.hud{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom,0px));display:flex;align-items:center;gap:14px;
+  padding:7px 16px 7px 7px;background:var(--glass);color:#fff;border-radius:999px;pointer-events:none}
+.level{position:relative;width:44px;height:44px;border-radius:50%;flex:none;background:radial-gradient(circle,#eef5d2,#b7cd78);box-shadow:inset 0 0 0 2px rgba(0,0,0,.28)}
+.level::after{content:"";position:absolute;inset:13px;border-radius:50%;border:1px solid rgba(0,0,0,.38)}
+.bubble{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,#fff,rgba(255,255,255,.55));box-shadow:0 0 0 1px rgba(0,0,0,.28)}
+.read{display:grid;gap:4px;font:500 12px/1 var(--f-mono);font-variant-numeric:tabular-nums}
+.read div{display:flex;gap:10px;justify-content:space-between;min-width:112px}
+.read span{color:rgba(255,255,255,.5)}
+.charge{display:grid;gap:6px;font:600 9.5px/1 var(--f-ui);text-transform:uppercase;letter-spacing:.12em;color:rgba(255,255,255,.5)}
+.meter{width:84px;height:6px;border-radius:3px;background:rgba(255,255,255,.18);overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:var(--brass-hi)}
+@media (max-width:700px){.charge{display:none}}
+
+.floorchip,.toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(58px + env(safe-area-inset-top,0px));display:flex;align-items:center;gap:10px;
+  background:#fff;border:1.5px solid var(--ink);border-radius:999px;padding:6px 6px 6px 14px;font:600 13px/1.2 var(--f-ui);max-width:calc(100% - 32px)}
+.toast{top:auto;bottom:calc(76px + env(safe-area-inset-bottom,0px));padding:10px 16px;border-radius:12px;font-weight:500;text-align:center;width:max-content}
+
+.help{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(460px,calc(100% - 32px));max-height:calc(100% - 32px);overflow:auto;box-sizing:border-box;
+  background:#fff;color:var(--ink);border:1.5px solid var(--ink);border-radius:14px;padding:18px 20px;box-shadow:0 24px 60px rgba(0,0,0,.2)}
+.help h2{margin:0;font-size:21px;font-weight:800;letter-spacing:-.015em;text-wrap:balance}
+.help p{margin:6px 0 0;color:var(--ink-soft);font-size:13.5px;line-height:1.45}
+.help dl{display:grid;grid-template-columns:auto 1fr;gap:9px 14px;margin:14px 0 16px;font-size:13.5px;line-height:1.4}
+.help dt{white-space:nowrap}
+.help dd{margin:0;color:var(--ink-soft);min-width:0}
+kbd{font:500 11px/1 var(--f-mono);border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:3px 5px;background:#f6f6f4;color:var(--ink)}
+
+.rotate{display:none;position:fixed;left:16px;right:16px;top:50%;transform:translateY(-50%);background:var(--ink);color:#fff;border-radius:14px;padding:16px;text-align:center;font-weight:600;line-height:1.4}
+@media (orientation:portrait) and (pointer:coarse){.rotate{display:block}}
+</style>
+</head>
+<body>
+
+<div id="stage"></div>
+
+<header class="bar">
+  <div class="brand"><span class="mark"></span>Tilt Maze <span class="chip" id="src">Idle</span></div>
+  <nav class="actions">
+    <button id="btnTilt" class="pill" type="button">Tilt sensor</button>
+    <button id="btnLevel" class="pill" type="button" hidden>Set level</button>
+    <button id="btnReset" class="pill" type="button">Reset ball</button>
+    <button id="btnHelp" class="pill icon" type="button" aria-label="Show controls">?</button>
+  </nav>
+</header>
+
+<div class="side left">
+  <button id="jump" class="jump" type="button" hidden aria-label="Launch: hold, then release"><span>Hold<br>&amp; release</span></button>
+  <button id="tglJump" class="pill toggle" type="button" aria-pressed="false">Launch pad</button>
+</div>
+
+<div class="side right">
+  <div id="joy" class="joy" hidden aria-label="Joystick"><i class="n">N</i><i class="s">S</i><i class="e">E</i><i class="w">W</i><div class="knob" id="knob"></div></div>
+  <button id="tglJoy" class="pill toggle" type="button" aria-pressed="false">Joystick</button>
+</div>
+
+<div class="hud" aria-live="off">
+  <div class="level"><div class="bubble" id="bubble"></div></div>
+  <div class="read">
+    <div><span>N–S</span><b id="rN">Level</b></div>
+    <div><span>E–W</span><b id="rE">Level</b></div>
+  </div>
+  <div class="charge">Launch<div class="meter"><i id="chg"></i></div></div>
+</div>
+
+<div id="floorChip" class="floorchip" hidden>The ball fell to the floor <button id="btnReset2" class="pill" type="button">Put it back (R)</button></div>
+<div id="toast" class="toast" hidden></div>
+<div class="rotate">Turn your phone sideways to play.</div>
+
+<section id="help" class="help" aria-label="Controls">
+  <h2>Tilt the board, roll the ball</h2>
+  <p>A test board for the ball-in-a-maze game. Click the room once so your keyboard reaches the game.</p>
+  <dl>
+    <dt><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> / arrows</dt><dd>Tilt the board down toward north, west, south or east. Hold longer to tilt further.</dd>
+    <dt><kbd>Space</kbd></dt><dd>Hold, then release. The board jolts upward and launches the ball. A longer hold launches harder.</dd>
+    <dt>Joystick</dt><dd>Right side. Push toward the side that should go down. Push further to tilt faster and further.</dd>
+    <dt>Launch pad</dt><dd>Left side. Works like Space: hold, then release.</dd>
+    <dt>Tilt sensor</dt><dd>On a phone, a flat phone means a level board. Tilt to roll and flick the phone upward to launch.</dd>
+    <dt><kbd>R</kbd></dt><dd>Put the ball back in the middle.</dd>
+  </dl>
+  <button id="btnPlay" class="pill" type="button">Play</button>
+</section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const D2R = Math.PI / 180;
+
+// World units: the board is 12 x 8. Tuned for a quick, toy-like feel.
+const MAX_TILT = 15 * D2R;
+const BW = 12, BD = 8, BT = 0.5;        // board width, depth, thickness
+const WH = 0.55, WT = 0.3;              // rim height, rim thickness (low enough to jump over)
+const R = 0.32, G = 30;                 // ball radius, gravity
+const REST = 0.3, WALL_REST = 0.45, ROLL_DRAG = 0.35;
+const FLOOR_Y = -9, CEIL_Y = 18, HALF = 24;
+const K = 220, C = 24;                  // board spring: how it snaps back after a launch
+const SUB = 8;                          // physics substeps per frame
+const LAUNCH_MIN = 5, LAUNCH_MAX = 18;  // board kick speed for an empty and a full charge
+const CHARGE_MS = 900;
+
+// ---------- renderer, scene, camera ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.domElement.tabIndex = 0;
+$('stage').appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xffffff);
+const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 200);
+
+// ---------- room: white walls, black grid ----------
+function gridTexture(w, h) {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const x = c.getContext('2d');
+  x.fillStyle = '#ffffff'; x.fillRect(0, 0, 256, 256);
+  x.fillStyle = '#111214'; x.fillRect(0, 0, 256, 3); x.fillRect(0, 0, 3, 256);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(w / 2, h / 2);
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  t.encoding = THREE.sRGBEncoding;
+  return t;
+}
+function roomPlane(w, h, pos, rot) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
+    new THREE.MeshStandardMaterial({ map: gridTexture(w, h), roughness: 0.95, metalness: 0 }));
+  m.position.set(pos[0], pos[1], pos[2]); m.rotation.set(rot[0], rot[1], rot[2]);
+  m.receiveShadow = true; scene.add(m);
+}
+const RH = CEIL_Y - FLOOR_Y, MID = (CEIL_Y + FLOOR_Y) / 2;
+roomPlane(HALF * 2, HALF * 2, [0, FLOOR_Y, 0], [-Math.PI / 2, 0, 0]);
+roomPlane(HALF * 2, HALF * 2, [0, CEIL_Y, 0], [Math.PI / 2, 0, 0]);
+roomPlane(HALF * 2, RH, [0, MID, -HALF], [0, 0, 0]);
+roomPlane(HALF * 2, RH, [0, MID, HALF], [0, Math.PI, 0]);
+roomPlane(HALF * 2, RH, [-HALF, MID, 0], [0, Math.PI / 2, 0]);
+roomPlane(HALF * 2, RH, [HALF, MID, 0], [0, -Math.PI / 2, 0]);
+
+// ceiling lamp fixture
+const lampFrame = new THREE.Mesh(new THREE.BoxGeometry(7, 0.25, 7), new THREE.MeshStandardMaterial({ color: 0x1a1b1e, roughness: 0.6 }));
+lampFrame.position.set(0, CEIL_Y - 0.12, 0); scene.add(lampFrame);
+const lampPanel = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 6.4), new THREE.MeshBasicMaterial({ color: 0xfffbf0 }));
+lampPanel.rotation.x = Math.PI / 2; lampPanel.position.set(0, CEIL_Y - 0.26, 0); scene.add(lampPanel);
+
+// ---------- light from the top ----------
+scene.add(new THREE.HemisphereLight(0xffffff, 0xd6d8dd, 0.78));
+const spot = new THREE.SpotLight(0xffffff, 0.75, 0, 0.78, 0.6, 1);
+spot.position.set(0, CEIL_Y - 0.4, 0);
+spot.target.position.set(0, FLOOR_Y, 0);
+spot.castShadow = true;
+spot.shadow.mapSize.set(2048, 2048);
+spot.shadow.camera.near = 2; spot.shadow.camera.far = 40;
+spot.shadow.bias = -0.0004;
+scene.add(spot, spot.target);
+
+// ---------- wooden board ----------
+function woodCanvas(w, h, base, dark, seed) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d');
+  x.fillStyle = base; x.fillRect(0, 0, w, h);
+  let s = seed; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 170; i++) {
+    const y0 = rnd() * h, amp = 2 + rnd() * 7, f = 0.003 + rnd() * 0.006, ph = rnd() * 6.28;
+    x.strokeStyle = `rgba(${dark},${0.04 + rnd() * 0.12})`;
+    x.lineWidth = 0.6 + rnd() * 2.4;
+    x.beginPath();
+    for (let px = 0; px <= w; px += 8) {
+      const py = y0 + Math.sin(px * f + ph) * amp + Math.sin(px * f * 3.1 + ph) * amp * 0.3;
+      px ? x.lineTo(px, py) : x.moveTo(px, py);
+    }
+    x.stroke();
+  }
+  return { c, x };
+}
+function tex(c) { const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); return t; }
+
+// top face: grain plus an engraved compass mark so north is obvious while testing
+const top = woodCanvas(1024, Math.round(1024 * BD / BW), '#cfa266', '96,58,24', 7);
+{
+  const { c, x } = top, w = c.width, h = c.height;
+  x.strokeStyle = 'rgba(70,40,15,.35)'; x.lineWidth = 3;
+  x.strokeRect(w * 0.035, h * 0.05, w * 0.93, h * 0.9);
+  x.beginPath(); x.arc(w / 2, h / 2, 34, 0, Math.PI * 2); x.stroke();
+  x.fillStyle = 'rgba(70,40,15,.42)';
+  x.beginPath(); x.moveTo(w / 2, h * 0.1); x.lineTo(w / 2 - 16, h * 0.1 + 26); x.lineTo(w / 2 + 16, h * 0.1 + 26); x.closePath(); x.fill();
+  x.font = '700 30px Archivo, sans-serif'; x.textAlign = 'center'; x.fillText('N', w / 2, h * 0.1 + 62);
+}
+const side = woodCanvas(512, 128, '#b78549', '80,45,18', 3);
+const rim = woodCanvas(512, 64, '#8d5f2e', '50,26,8', 11);
+
+const topMat = new THREE.MeshStandardMaterial({ map: tex(top.c), roughness: 0.62 });
+const sideMat = new THREE.MeshStandardMaterial({ map: tex(side.c), roughness: 0.7 });
+const rimMat = new THREE.MeshStandardMaterial({ map: tex(rim.c), roughness: 0.55 });
+
+const board = new THREE.Group();
+scene.add(board);
+const slab = new THREE.Mesh(new THREE.BoxGeometry(BW, BT, BD), [sideMat, sideMat, topMat, sideMat, sideMat, sideMat]);
+slab.position.y = -BT / 2; slab.castShadow = slab.receiveShadow = true; board.add(slab);
+[[BW, WH, WT, 0, BD / 2 - WT / 2], [BW, WH, WT, 0, -(BD / 2 - WT / 2)],
+ [WT, WH, BD - WT * 2, BW / 2 - WT / 2, 0], [WT, WH, BD - WT * 2, -(BW / 2 - WT / 2), 0]].forEach(([w, h, d, x, z]) => {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), rimMat);
+  m.position.set(x, h / 2, z); m.castShadow = m.receiveShadow = true; board.add(m);
+});
+
+// ---------- metal ball (reflects the room around it) ----------
+const pmrem = new THREE.PMREMGenerator(renderer);
+const envMap = pmrem.fromScene(scene, 0.02).texture;
+const ball = new THREE.Mesh(new THREE.SphereGeometry(R, 48, 32),
+  new THREE.MeshStandardMaterial({ color: 0xdfe2e6, metalness: 1, roughness: 0.16, envMap }));
+ball.castShadow = true;
+scene.add(ball);
+
+// ---------- state ----------
+const pos = new THREE.Vector3(), vel = new THREE.Vector3();
+const tilt = { n: 0, e: 0 };            // radians, positive = that side is lower
+let boardY = 0, boardVy = 0;
+let onBoard = false;
+
+function resetBall() {
+  const p = new THREE.Vector3(0, R + 0.05, 0).applyQuaternion(board.quaternion);
+  pos.set(p.x, p.y + boardY, p.z); vel.set(0, 0, 0);
+}
+
+// ---------- physics ----------
+const L = new THREE.Vector3(), V = new THREE.Vector3(), Gl = new THREE.Vector3(), qInv = new THREE.Quaternion();
+function step(dt) {
+  // the board rides on a stiff spring, so a launch kick makes it jolt up and snap back
+  boardVy += (-K * boardY - C * boardVy) * dt;
+  boardY += boardVy * dt;
+  board.position.y = boardY;
+  board.rotation.set(-tilt.n, 0, -tilt.e);
+  board.updateMatrix();
+
+  vel.y -= G * dt;
+  pos.addScaledVector(vel, dt);
+
+  // collide with the board in its own frame
+  qInv.copy(board.quaternion).invert();
+  L.copy(pos); L.y -= boardY; L.applyQuaternion(qInv);
+  onBoard = false;
+  const inside = Math.abs(L.x) < BW / 2 && Math.abs(L.z) < BD / 2;
+  if (inside && L.y < WH + R && L.y > -BT - R) {
+    V.copy(vel); V.y -= boardVy; V.applyQuaternion(qInv);   // velocity relative to the board
+    if (L.y < -BT / 2) {                                     // underside
+      L.y = -BT - R; if (V.y > 0) V.y = -V.y * REST;
+    } else {
+      if (L.y < R) {                                         // playing surface
+        L.y = R;
+        if (V.y < 0) V.y = V.y < -2 ? -V.y * REST : 0;
+        onBoard = true;
+        // a rolling ball accelerates at 5/7 of a sliding one
+        Gl.set(0, -G, 0).applyQuaternion(qInv);
+        V.x -= (2 / 7) * Gl.x * dt; V.z -= (2 / 7) * Gl.z * dt;
+        const f = Math.max(0, 1 - ROLL_DRAG * dt); V.x *= f; V.z *= f;
+      }
+      if (L.y < WH + R * 0.5) {                              // low rims
+        const lx = BW / 2 - WT - R, lz = BD / 2 - WT - R;
+        if (L.x > lx) { L.x = lx; if (V.x > 0) V.x *= -WALL_REST; }
+        if (L.x < -lx) { L.x = -lx; if (V.x < 0) V.x *= -WALL_REST; }
+        if (L.z > lz) { L.z = lz; if (V.z > 0) V.z *= -WALL_REST; }
+        if (L.z < -lz) { L.z = -lz; if (V.z < 0) V.z *= -WALL_REST; }
+      }
+    }
+    pos.copy(L.applyQuaternion(board.quaternion)); pos.y += boardY;
+    vel.copy(V.applyQuaternion(board.quaternion)); vel.y += boardVy;
+  }
+
+  // floor and room walls
+  if (pos.y < FLOOR_Y + R) {
+    pos.y = FLOOR_Y + R;
+    vel.y = vel.y < -2 ? -vel.y * 0.45 : 0;
+    const f = Math.max(0, 1 - 1.4 * dt); vel.x *= f; vel.z *= f;
+  }
+  const lim = HALF - R;
+  if (Math.abs(pos.x) > lim) { pos.x = Math.sign(pos.x) * lim; vel.x *= -0.5; }
+  if (Math.abs(pos.z) > lim) { pos.z = Math.sign(pos.z) * lim; vel.z *= -0.5; }
+  if (pos.y > CEIL_Y - R) { pos.y = CEIL_Y - R; vel.y *= -0.4; }
+}
+
+function launch(strength) {
+  boardVy += LAUNCH_MIN + (LAUNCH_MAX - LAUNCH_MIN) * Math.max(0, Math.min(1, strength));
+}
+
+// ---------- input: keyboard ----------
+const keys = new Set();
+const keyAxis = { n: 0, e: 0 };
+const TILT_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+const moveTo = (v, t, s) => v < t ? Math.min(t, v + s) : Math.max(t, v - s);
+// holding a key slowly builds toward full tilt; letting go eases back to level
+const ramp = (v, dir, dt) => dir === 0 ? moveTo(v, 0, 3 * dt) : moveTo(v, dir, (Math.sign(v) === -dir ? 4 : 1.1) * dt);
+function updateKeys(dt) {
+  const has = c => keys.has(c);
+  const kn = (has('KeyW') || has('ArrowUp') ? 1 : 0) - (has('KeyS') || has('ArrowDown') ? 1 : 0);
+  const ke = (has('KeyD') || has('ArrowRight') ? 1 : 0) - (has('KeyA') || has('ArrowLeft') ? 1 : 0);
+  keyAxis.n = ramp(keyAxis.n, kn, dt);
+  keyAxis.e = ramp(keyAxis.e, ke, dt);
+  return kn !== 0 || ke !== 0;
+}
+
+// ---------- launch charge (Space and the launch pad) ----------
+let charge = null;
+const chargeLevel = () => charge ? Math.min(1, (performance.now() - charge.t0) / CHARGE_MS) : 0;
+function startCharge(src) { if (!charge) charge = { t0: performance.now(), src }; }
+function releaseCharge(src) {
+  if (!charge || charge.src !== src) return;
+  const s = chargeLevel(); charge = null; launch(s);
+}
+
+addEventListener('keydown', e => {
+  if (TILT_KEYS.includes(e.code) || e.code === 'Space') e.preventDefault();
+  if (e.code === 'Space') { if (!e.repeat) startCharge('key'); return; }
+  if (e.code === 'KeyR' && !e.repeat) { resetBall(); return; }
+  keys.add(e.code);
+});
+addEventListener('keyup', e => {
+  if (e.code === 'Space') releaseCharge('key');
+  keys.delete(e.code);
+});
+addEventListener('blur', () => { keys.clear(); if (charge && charge.src === 'key') charge = null; });
+renderer.domElement.addEventListener('pointerdown', () => renderer.domElement.focus({ preventScroll: true }));
+
+// ---------- input: on-screen joystick ----------
+const joyEl = $('joy'), knob = $('knob');
+const joy = { n: 0, e: 0, active: false, id: null };
+function moveJoy(e) {
+  const r = joyEl.getBoundingClientRect();
+  const lim = r.width / 2 - 30;
+  let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+  const l = Math.hypot(dx, dy);
+  if (l > lim) { dx *= lim / l; dy *= lim / l; }
+  knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+  joy.e = dx / lim; joy.n = -dy / lim;
+}
+joyEl.addEventListener('pointerdown', e => {
+  e.preventDefault(); joy.id = e.pointerId; joy.active = true;
+  joyEl.setPointerCapture(e.pointerId); moveJoy(e);
+});
+joyEl.addEventListener('pointermove', e => { if (e.pointerId === joy.id) moveJoy(e); });
+const endJoy = e => {
+  if (e.pointerId !== joy.id) return;
+  joy.id = null; joy.active = false; joy.n = joy.e = 0;
+  knob.style.transform = 'translate(-50%, -50%)';
+};
+joyEl.addEventListener('pointerup', endJoy);
+joyEl.addEventListener('pointercancel', endJoy);
+
+// ---------- input: on-screen launch pad ----------
+const jumpEl = $('jump');
+jumpEl.addEventListener('pointerdown', e => { e.preventDefault(); jumpEl.setPointerCapture(e.pointerId); startCharge('pad'); });
+jumpEl.addEventListener('pointerup', () => releaseCharge('pad'));
+jumpEl.addEventListener('pointercancel', () => { if (charge && charge.src === 'pad') charge = null; });
+jumpEl.addEventListener('contextmenu', e => e.preventDefault());
+
+// show/hide toggles
+function bindToggle(btn, el) {
+  btn.addEventListener('click', () => {
+    el.hidden = !el.hidden;
+    btn.setAttribute('aria-pressed', String(!el.hidden));
+  });
+}
+bindToggle($('tglJoy'), joyEl);
+bindToggle($('tglJump'), jumpEl);
+if (matchMedia('(pointer: coarse)').matches) { $('tglJoy').click(); $('tglJump').click(); }
+
+// ---------- input: phone tilt sensor ----------
+const gyro = { on: false, got: false, n: 0, e: 0, rawN: 0, rawE: 0, zeroN: 0, zeroE: 0, lastJank: 0 };
+function screenAngle() {
+  if (screen.orientation && typeof screen.orientation.angle === 'number') return screen.orientation.angle;
+  return typeof window.orientation === 'number' ? window.orientation : 0;
+}
+function onOrientation(ev) {
+  if (ev.beta == null || ev.gamma == null) return;
+  gyro.got = true;
+  const b = ev.beta, g = ev.gamma, a = ((screenAngle() % 360) + 360) % 360;
+  // convert device axes to screen north/east (positive = that side lower)
+  let n, e;
+  if (a === 90) { n = g; e = b; }
+  else if (a === 270) { n = -g; e = -b; }
+  else if (a === 180) { n = b; e = -g; }
+  else { n = -b; e = g; }
+  gyro.rawN = n; gyro.rawE = e;
+  gyro.n = (n - gyro.zeroN) * D2R;
+  gyro.e = (e - gyro.zeroE) * D2R;
+}
+function onMotion(ev) {
+  const a = ev.acceleration;
+  if (!a || a.z == null) return;
+  // a quick upward flick of a face-up phone shows as a spike on the screen's z axis
+  const now = performance.now(), JANK_MIN = 4;
+  if (a.z > JANK_MIN && now - gyro.lastJank > 450) {
+    gyro.lastJank = now;
+    launch((a.z - JANK_MIN) / 14);
+  }
+}
+function stopTilt() {
+  gyro.on = false;
+  removeEventListener('deviceorientation', onOrientation);
+  removeEventListener('devicemotion', onMotion);
+  $('btnTilt').classList.remove('on');
+  $('btnTilt').textContent = 'Tilt sensor';
+  $('btnLevel').hidden = true;
+}
+$('btnTilt').addEventListener('click', async () => {
+  if (gyro.on) { stopTilt(); return; }
+  try {
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      if (await DeviceOrientationEvent.requestPermission() !== 'granted') throw new Error('denied');
+    }
+    if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+      await DeviceMotionEvent.requestPermission();
+    }
+  } catch (err) {
+    toast('Tilt access was declined. Allow motion access in your browser settings, or use the joystick.');
+    return;
+  }
+  gyro.on = true; gyro.got = false;
+  addEventListener('deviceorientation', onOrientation);
+  addEventListener('devicemotion', onMotion);
+  $('btnTilt').classList.add('on');
+  $('btnTilt').textContent = 'Tilt sensor on';
+  $('btnLevel').hidden = false;
+  setTimeout(() => {
+    if (gyro.on && !gyro.got) {
+      stopTilt();
+      toast('No tilt data reached this page. Use the joystick or keys here. Tilt works when the game runs as its own web page on a phone.');
+    }
+  }, 1500);
+});
+$('btnLevel').addEventListener('click', () => {
+  gyro.zeroN = gyro.rawN; gyro.zeroE = gyro.rawE;
+  toast('This phone angle now counts as level.');
+});
+
+// ---------- buttons ----------
+$('btnReset').addEventListener('click', resetBall);
+$('btnReset2').addEventListener('click', resetBall);
+$('btnHelp').addEventListener('click', () => { $('help').hidden = !$('help').hidden; });
+$('btnPlay').addEventListener('click', () => { $('help').hidden = true; renderer.domElement.focus({ preventScroll: true }); });
+
+let toastTimer = 0;
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 4200);
+}
+
+// ---------- tilt control ----------
+const srcEl = $('src');
+function updateTilt(dt, keyHeld) {
+  let mn = keyAxis.n + joy.n, me = keyAxis.e + joy.e;
+  const ml = Math.hypot(mn, me);
+  if (ml > 1) { mn /= ml; me /= ml; }
+  const manual = joy.active || keyHeld || ml > 0.02;
+  let tn, te, rate, label;
+  if (gyro.on && gyro.got && !manual) {
+    tn = Math.max(-MAX_TILT, Math.min(MAX_TILT, gyro.n));
+    te = Math.max(-MAX_TILT, Math.min(MAX_TILT, gyro.e));
+    rate = 6 * MAX_TILT; label = 'Tilt sensor';
+  } else {
+    const mag = Math.min(1, ml);
+    tn = mn * MAX_TILT; te = me * MAX_TILT;
+    // pushing further tilts faster; with no input the board eases back to level
+    rate = mag > 0.02 ? (0.8 + 3.2 * mag) * MAX_TILT : 1.6 * MAX_TILT;
+    label = joy.active ? 'Joystick' : (keyHeld || ml > 0.02) ? 'Keys' : 'Idle';
+  }
+  const dn = tn - tilt.n, de = te - tilt.e, d = Math.hypot(dn, de), s = rate * dt;
+  if (d <= s) { tilt.n = tn; tilt.e = te; } else { tilt.n += dn / d * s; tilt.e += de / d * s; }
+  if (srcEl.textContent !== label) { srcEl.textContent = label; srcEl.classList.toggle('live', label !== 'Idle'); }
+}
+
+// ---------- HUD ----------
+const bubble = $('bubble'), rN = $('rN'), rE = $('rE'), chg = $('chg'), floorChip = $('floorChip');
+const fmt = (rad, pos, neg) => {
+  const d = rad / D2R;
+  return Math.abs(d) < 0.05 ? 'Level' : `${d > 0 ? pos : neg} ${Math.abs(d).toFixed(1)}°`;
+};
+function updateHud() {
+  // the bubble drifts to the high side, like a real spirit level
+  bubble.style.transform = `translate(${(-tilt.e / MAX_TILT * 13).toFixed(1)}px, ${(tilt.n / MAX_TILT * 13).toFixed(1)}px)`;
+  rN.textContent = fmt(tilt.n, 'N', 'S');
+  rE.textContent = fmt(tilt.e, 'E', 'W');
+  const c = chargeLevel();
+  chg.style.width = (c * 100).toFixed(0) + '%';
+  jumpEl.style.setProperty('--c', c.toFixed(3));
+  jumpEl.classList.toggle('charging', !!charge && charge.src === 'pad');
+  floorChip.hidden = !(pos.y < FLOOR_Y + R + 0.05 && Math.abs(vel.y) < 0.5);
+}
+
+// ---------- camera fit ----------
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h);
+  camera.aspect = w / h;
+  const dist = camera.aspect < 1 ? 22 : camera.aspect < 1.45 ? 18.5 : 16;
+  camera.position.set(0, dist * 0.72, dist * 0.69);
+  camera.lookAt(0, -0.8, 0);
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+
+// ---------- loop ----------
+resetBall();
+let last = performance.now();
+function frame(t) {
+  const dt = Math.min(0.033, Math.max(0, (t - last) / 1000)); last = t;
+  const keyHeld = updateKeys(dt);
+  updateTilt(dt, keyHeld);
+  const h = dt / SUB;
+  for (let i = 0; i < SUB; i++) step(h);
+  ball.position.copy(pos);
+  updateHud();
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+})();
+</script>
+
+</body>
+</html>
