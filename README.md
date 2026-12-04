@@ -29,6 +29,14 @@ python3 -m http.server 8000
 
 On a phone, play in landscape. The tilt sensor needs the page to be served over HTTPS (GitHub Pages is), and iOS asks for motion permission when you tap **Tilt sensor**.
 
+### Full screen and landscape on a phone
+
+- **Android** (Chrome, Samsung Internet, Firefox): the first tap in the game goes full screen and locks the screen to landscape. The **Full screen** button toggles it.
+- **iPhone**: Safari can't hide its bars for a web page, so tap Share, then **Add to Home Screen**. The home-screen icon opens the game without the address bar. The **Full screen** button shows this tip.
+- **Any phone**: if the screen turns to portrait (rotation lock on, or it flips while you tilt), the game turns itself back to landscape, and the joystick and tilt sensor follow.
+
+`manifest.webmanifest` and the icons in `icons/` make the game installable.
+
 ## Levels
 
 There are four levels: Warm-up, First holes, Switchbacks and Labyrinth. Each maze is generated from a fixed seed in the `LEVELS` list in `index.html`, so it is the same every time. Change `cols`, `rows`, `seed`, `loops` (extra openings), `holes` (holes in dead ends) or `traps` (holes on the outer corner of turns) to make new ones.

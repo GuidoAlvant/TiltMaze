@@ -4,6 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Tilt Maze</title>
+<!-- Installable web app: "Add to Home Screen" opens the game without browser bars -->
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
+<meta name="theme-color" content="#ffffff">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Tilt Maze">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#faf9f5;color:#141413}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -99,6 +108,12 @@ kbd{font:500 11px/1 var(--f-mono);border:1px solid var(--line);border-bottom-wid
 
 .rotate{display:none;position:fixed;left:16px;right:16px;top:50%;transform:translateY(-50%);background:var(--ink);color:#fff;border-radius:14px;padding:16px;text-align:center;font-weight:600;line-height:1.4}
 @media (orientation:portrait) and (pointer:coarse){.rotate{display:block}}
+/* Landscape lock fallback: when a phone shows the page in portrait (rotation lock on, or it flipped while tilting),
+   the whole game is turned 90deg so it stays landscape. --vw/--vh are the real viewport size, set from JS. */
+html.rot90 body,html.rot-90 body{position:fixed;top:0;left:0;width:var(--vh,100vh);height:var(--vw,100vw);transform-origin:0 0}
+html.rot90 body{transform:rotate(90deg) translateY(-100%)}
+html.rot-90 body{transform:rotate(-90deg) translateX(-100%)}
+html.rot90 .rotate,html.rot-90 .rotate{display:none!important}
 </style>
 </head>
 <body>
@@ -112,6 +127,7 @@ kbd{font:500 11px/1 var(--f-mono);border:1px solid var(--line);border-bottom-wid
     <button id="btnLevel" class="pill" type="button" hidden>Set level</button>
     <button id="btnReset" class="pill" type="button">Restart</button>
     <button id="btnHelp" class="pill" type="button" aria-label="Levels and controls">Levels</button>
+    <button id="btnFull" class="pill" type="button" hidden>Full screen</button>
   </nav>
 </header>
 
@@ -717,13 +733,53 @@ addEventListener('keyup', e => {
 addEventListener('blur', () => { keys.clear(); if (charge && charge.src === 'key') charge = null; });
 renderer.domElement.addEventListener('pointerdown', () => renderer.domElement.focus({ preventScroll: true }));
 
+// ---------- landscape lock ----------
+// Android in full screen: screen.orientation.lock('landscape') (see the full screen section).
+// Everywhere else on a phone (iPhone, or rotation lock on in portrait): if the page ends up in portrait,
+// turn the game 90deg with CSS so it keeps facing the same way, and remap touch and tilt to match.
+const view = { rot: 0, land: 90, w: innerWidth, h: innerHeight };
+function deviceAngle() {
+  if (screen.orientation && typeof screen.orientation.angle === 'number') return screen.orientation.angle;
+  return typeof window.orientation === 'number' ? window.orientation : 0;
+}
+function applyLandscape() {
+  const W = innerWidth, H = innerHeight, root = document.documentElement;
+  const a = ((deviceAngle() % 360) + 360) % 360;
+  let rot = 0;
+  if (matchMedia('(pointer: coarse)').matches && H > W) {
+    // keep the last landscape direction: content up = the same physical edge as before
+    rot = ((view.land - a + 360) % 360) === 90 ? 90 : -90;
+  } else if (a === 90 || a === 270) {
+    view.land = a;
+  }
+  view.rot = rot;
+  view.w = rot ? H : W; view.h = rot ? W : H;
+  root.style.setProperty('--vw', W + 'px');
+  root.style.setProperty('--vh', H + 'px');
+  root.classList.toggle('rot90', rot === 90);
+  root.classList.toggle('rot-90', rot === -90);
+}
+// screen vector -> game vector (undo the CSS turn)
+function toView(dx, dy) {
+  return view.rot === 90 ? [dy, -dx] : view.rot === -90 ? [-dy, dx] : [dx, dy];
+}
+// While turned, pick the landscape direction from how the phone is held (when it is held up, not flat).
+addEventListener('deviceorientation', ev => {
+  if (!view.rot || ev.gamma == null || Math.abs(ev.gamma) < 60) return;
+  const want = ev.gamma < 0 ? 90 : 270;
+  if (want !== view.land && ((deviceAngle() % 360) + 360) % 360 === 0) { view.land = want; applyLandscape(); resize(); }
+});
+addEventListener('resize', applyLandscape);
+addEventListener('orientationchange', () => setTimeout(() => { applyLandscape(); resize(); }, 250));
+applyLandscape();
+
 // ---------- input: on-screen joystick ----------
 const joyEl = $('joy'), knob = $('knob');
 const joy = { n: 0, e: 0, active: false, id: null };
 function moveJoy(e) {
   const r = joyEl.getBoundingClientRect();
   const lim = r.width / 2 - 30;
-  let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+  let [dx, dy] = toView(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2));
   const l = Math.hypot(dx, dy);
   if (l > lim) { dx *= lim / l; dy *= lim / l; }
   knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
@@ -763,8 +819,7 @@ if (matchMedia('(pointer: coarse)').matches) { $('tglJoy').click(); $('tglJump')
 // ---------- input: phone tilt sensor ----------
 const gyro = { on: false, got: false, n: 0, e: 0, rawN: 0, rawE: 0, zeroN: 0, zeroE: 0, lastJank: 0 };
 function screenAngle() {
-  if (screen.orientation && typeof screen.orientation.angle === 'number') return screen.orientation.angle;
-  return typeof window.orientation === 'number' ? window.orientation : 0;
+  return view.rot ? view.land : deviceAngle(); // the angle the game is shown at, after any CSS turn
 }
 function onOrientation(ev) {
   if (ev.beta == null || ev.gamma == null) return;
@@ -837,10 +892,59 @@ $('btnNext').addEventListener('click', () => { loadLevel(run.level + 1); rendere
 $('btnAgain').addEventListener('click', () => { restartLevel(); renderer.domElement.focus({ preventScroll: true }); });
 
 let toastTimer = 0;
-function toast(msg) {
+function toast(msg, ms = 4200) {
   const t = $('toast'); t.textContent = msg; t.hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 4200);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, ms);
 }
+
+// ---------- full screen on phones ----------
+// Android (Chrome, Samsung, Firefox): the Fullscreen API hides the address bar; the first tap on a phone enters it.
+// iPhone Safari has no element fullscreen, so the button explains "Add to Home Screen" instead; the manifest
+// and apple-mobile-web-app tags make the home-screen icon open without browser bars.
+(() => {
+  const btn = $('btnFull'), root = document.documentElement;
+  const installed = navigator.standalone === true ||
+    matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
+  if (installed) return; // already running without browser bars
+  const canFs = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+  const isFs = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  const touch = matchMedia('(pointer: coarse)').matches;
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (!canFs && !(touch && ios)) return; // nothing useful to offer
+  btn.hidden = false;
+
+  function enter() {
+    const req = root.requestFullscreen || root.webkitRequestFullscreen;
+    let p;
+    try { p = req.call(root, { navigationUI: 'hide' }); } catch (e) { return; }
+    Promise.resolve(p).then(() => {
+      if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {});
+    }).catch(() => {});
+  }
+  function exit() { (document.exitFullscreen || document.webkitExitFullscreen).call(document); }
+  function sync() { btn.textContent = isFs() ? 'Exit full screen' : 'Full screen'; btn.classList.toggle('on', isFs()); }
+  addEventListener('fullscreenchange', sync);
+  addEventListener('webkitfullscreenchange', sync);
+
+  btn.addEventListener('click', () => {
+    if (!canFs) {
+      toast('On iPhone, tap the Share button, then Add to Home Screen. Open Tilt Maze from your home screen to play without the address bar.', 9000);
+      return;
+    }
+    isFs() ? exit() : enter();
+  });
+
+  // On a phone, the first tap goes full screen. Not on iPad, and not on the Tilt sensor button,
+  // because the motion permission prompt needs that same tap.
+  if (canFs && touch && !ios) {
+    const first = (e) => {
+      if (e.target.closest && e.target.closest('#btnTilt, #btnFull')) return; // try again on the next tap
+      removeEventListener('pointerup', first, true);
+      if (!isFs()) enter();
+    };
+    addEventListener('pointerup', first, true);
+  }
+})();
 
 // ---------- tilt control ----------
 const srcEl = $('src');
@@ -887,7 +991,7 @@ function updateHud() {
 
 // ---------- camera fit ----------
 function resize() {
-  const w = innerWidth, h = innerHeight;
+  const w = view.w, h = view.h;
   renderer.setSize(w, h);
   camera.aspect = w / h;
   // steeper than a showroom view so the maze corridors stay readable
