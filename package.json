@@ -1,0 +1,15 @@
+{
+  "name": "tiltmaze",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Tilt Maze with a phone as a tilt controller",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/relay.test.js"
+  },
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

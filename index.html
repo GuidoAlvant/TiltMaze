@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="relay" content="">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Tilt Maze</title>
 <style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#faf9f5;color:#141413}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
@@ -97,6 +98,15 @@ body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--f-ui);o
 .stats span{display:block;font:600 9.5px/1 var(--f-ui);text-transform:uppercase;letter-spacing:.12em;color:var(--ink-soft);margin-bottom:5px}
 kbd{font:500 11px/1 var(--f-mono);border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:3px 5px;background:#f6f6f4;color:var(--ink)}
 
+/* phone pairing panel */
+.pair{text-align:center}
+.pair .qr{display:grid;place-items:center;margin:14px auto 10px;width:188px;height:188px;border:1.5px solid var(--line);border-radius:12px;background:#fff}
+.pair .qr svg{width:172px;height:172px;display:block}
+.pair .roomcode{font:500 34px/1 var(--f-mono);letter-spacing:.3em;padding-left:.3em;margin:4px 0 2px}
+.pair .url{font:500 12px/1.4 var(--f-mono);color:var(--ink-soft);word-break:break-all}
+.pair .row{justify-content:center}
+.pair .warn{color:#9a3a12}
+
 .rotate{display:none;position:fixed;left:16px;right:16px;top:50%;transform:translateY(-50%);background:var(--ink);color:#fff;border-radius:14px;padding:16px;text-align:center;font-weight:600;line-height:1.4}
 @media (orientation:portrait) and (pointer:coarse){.rotate{display:block}}
 </style>
@@ -108,6 +118,7 @@ kbd{font:500 11px/1 var(--f-mono);border:1px solid var(--line);border-bottom-wid
 <header class="bar">
   <div class="brand"><span class="mark"></span>Tilt Maze <span class="chip live" id="lvlChip">Level 1</span><span class="chip time" id="timeChip">0:00.0</span><span class="chip" id="src">Idle</span></div>
   <nav class="actions">
+    <button id="btnPhone" class="pill" type="button">Play with phone</button>
     <button id="btnTilt" class="pill" type="button">Tilt sensor</button>
     <button id="btnLevel" class="pill" type="button" hidden>Set level</button>
     <button id="btnReset" class="pill" type="button">Restart</button>
@@ -151,6 +162,20 @@ kbd{font:500 11px/1 var(--f-mono);border:1px solid var(--line);border-bottom-wid
   <button id="btnPlay" class="pill" type="button">Play</button>
 </section>
 
+<section id="pair" class="card pair" aria-label="Play with your phone" hidden>
+  <h2>Use your phone as the board</h2>
+  <p>Scan with your phone's camera, or open the address below on your phone and type the code.</p>
+  <div class="qr" id="qr" aria-hidden="true"></div>
+  <div class="roomcode" id="roomCode">····</div>
+  <div class="url" id="padUrl"></div>
+  <p id="pairStatus">Getting a code…</p>
+  <p id="pairWarn" class="warn" hidden></p>
+  <div class="row">
+    <button id="btnPairNew" class="pill" type="button" hidden>Try again</button>
+    <button id="btnPairClose" class="pill" type="button">Close</button>
+  </div>
+</section>
+
 <section id="win" class="card" aria-label="Level cleared" hidden>
   <h2 id="winTitle">Level cleared</h2>
   <p id="winText"></p>
@@ -162,6 +187,7 @@ kbd{font:500 11px/1 var(--f-mono);border:1px solid var(--line);border-bottom-wid
 </section>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <script>
 (() => {
 const $ = id => document.getElementById(id);
@@ -829,9 +855,99 @@ $('btnLevel').addEventListener('click', () => {
   toast('This phone angle now counts as level.');
 });
 
+// ---------- input: a paired phone (see pad.html and server.js) ----------
+// The phone sends {t:'o', n, e} in degrees (already levelled), {t:'launch', s} and {t:'reset'}.
+const remote = { ws: null, code: '', paired: false, n: 0, e: 0, last: 0, want: false, retry: 0 };
+const REMOTE_STALE_MS = 600;            // no tilt for this long: treat the phone as gone and ease to level
+const remoteFresh = () => remote.paired && performance.now() - remote.last < REMOTE_STALE_MS;
+
+// The relay can live apart from the game (game on GitHub Pages, relay on a small Node host):
+// set <meta name="relay" content="wss://relay.example.com/ws"> or add ?relay=wss://... to the address.
+const RELAY = new URLSearchParams(location.search).get('relay') || document.querySelector('meta[name=relay]')?.content || '';
+const STATIC_HOST = /\.github\.io$/.test(location.hostname) || location.protocol === 'file:';
+function wsUrl() { return RELAY || (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws'; }
+function padUrl(code) {
+  const base = location.href.replace(/[?#].*$/, '').replace(/[^/]*$/, '');
+  return `${base}pad.html?room=${code}` + (RELAY ? `&relay=${encodeURIComponent(RELAY)}` : '');
+}
+
+function showPair(code) {
+  $('roomCode').textContent = code || '····';
+  $('padUrl').textContent = code ? padUrl(code) : '';
+  const qrEl = $('qr');
+  qrEl.textContent = '';
+  if (code && typeof qrcode === 'function') {
+    const q = qrcode(0, 'M'); q.addData(padUrl(code)); q.make();
+    qrEl.innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+  }
+  const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
+  const warn = local
+    ? 'This screen is open on localhost, so your phone cannot reach that address. Open the game through your computer\'s network address or an https tunnel.'
+    : location.protocol !== 'https:'
+      ? 'Phones only share tilt with https pages. Serve the game over https for the phone to work.'
+      : '';
+  $('pairWarn').textContent = warn; $('pairWarn').hidden = !warn;
+}
+function setPairStatus(text) { $('pairStatus').textContent = text; }
+function updatePhoneButton() {
+  const b = $('btnPhone');
+  b.classList.toggle('on', remote.paired);
+  b.textContent = remote.paired ? `Phone ${remote.code}` : remote.ws ? `Code ${remote.code || '…'}` : 'Play with phone';
+}
+
+function hostConnect() {
+  if (STATIC_HOST && !RELAY) {
+    showPair('');
+    setPairStatus('This copy of the game has no relay server set up yet, so a phone cannot pair with it. Run the game with its Node server (npm start), or set a relay address.');
+    return;
+  }
+  remote.want = true;
+  setPairStatus('Getting a code…'); $('btnPairNew').hidden = true;
+  const ws = new WebSocket(wsUrl());
+  remote.ws = ws;
+  ws.onopen = () => { remote.retry = 0; ws.send(JSON.stringify({ t: 'host' })); };
+  ws.onmessage = ev => {
+    let m; try { m = JSON.parse(ev.data); } catch { return; }
+    if (m.t === 'o') {
+      remote.n = Math.max(-90, Math.min(90, +m.n || 0)) * D2R;
+      remote.e = Math.max(-90, Math.min(90, +m.e || 0)) * D2R;
+      remote.last = performance.now();
+    } else if (m.t === 'launch') launch(+m.s || 0);
+    else if (m.t === 'reset') restartLevel();
+    else if (m.t === 'room') {
+      remote.code = m.code; showPair(m.code);
+      setPairStatus('Waiting for your phone…');
+    } else if (m.t === 'peer') {
+      remote.paired = !!m.on;
+      if (m.on) { $('pair').hidden = true; toast('Phone connected. Tilt it to roll the ball.'); renderer.domElement.focus({ preventScroll: true }); }
+      else { setPairStatus('Phone disconnected. Scan again or wait for it to reconnect.'); toast('Phone disconnected.'); }
+    }
+    updatePhoneButton();
+  };
+  ws.onclose = () => {
+    const had = remote.code;
+    remote.ws = null; remote.paired = false; remote.code = '';
+    updatePhoneButton();
+    if (!remote.want) return;
+    // the room dies with the socket, so a reconnect gets a new code
+    setPairStatus(had ? 'Lost the connection. Getting a new code…' : 'Cannot reach the game server.');
+    showPair('');
+    if (remote.retry++ < 4) setTimeout(() => { if (remote.want && !remote.ws) hostConnect(); }, 600 * 2 ** remote.retry);
+    else { setPairStatus('Cannot reach the game server. Is it running?'); $('btnPairNew').hidden = false; }
+  };
+  updatePhoneButton();
+}
+$('btnPhone').addEventListener('click', () => {
+  $('help').hidden = true;
+  $('pair').hidden = !$('pair').hidden;
+  if (!$('pair').hidden && !remote.ws) { remote.retry = 0; hostConnect(); }
+});
+$('btnPairNew').addEventListener('click', () => { remote.retry = 0; hostConnect(); });
+$('btnPairClose').addEventListener('click', () => { $('pair').hidden = true; renderer.domElement.focus({ preventScroll: true }); });
+
 // ---------- buttons ----------
 $('btnReset').addEventListener('click', restartLevel);
-$('btnHelp').addEventListener('click', () => { $('help').hidden = !$('help').hidden; });
+$('btnHelp').addEventListener('click', () => { $('pair').hidden = true; $('help').hidden = !$('help').hidden; });
 $('btnPlay').addEventListener('click', () => { $('help').hidden = true; renderer.domElement.focus({ preventScroll: true }); });
 $('btnNext').addEventListener('click', () => { loadLevel(run.level + 1); renderer.domElement.focus({ preventScroll: true }); });
 $('btnAgain').addEventListener('click', () => { restartLevel(); renderer.domElement.focus({ preventScroll: true }); });
@@ -850,7 +966,11 @@ function updateTilt(dt, keyHeld) {
   if (ml > 1) { mn /= ml; me /= ml; }
   const manual = joy.active || keyHeld || ml > 0.02;
   let tn, te, rate, label;
-  if (gyro.on && gyro.got && !manual) {
+  if (remoteFresh() && !manual) {
+    tn = Math.max(-MAX_TILT, Math.min(MAX_TILT, remote.n));
+    te = Math.max(-MAX_TILT, Math.min(MAX_TILT, remote.e));
+    rate = 6 * MAX_TILT; label = 'Phone';
+  } else if (gyro.on && gyro.got && !manual) {
     tn = Math.max(-MAX_TILT, Math.min(MAX_TILT, gyro.n));
     te = Math.max(-MAX_TILT, Math.min(MAX_TILT, gyro.e));
     rate = 6 * MAX_TILT; label = 'Tilt sensor';
@@ -898,6 +1018,9 @@ function resize() {
 }
 addEventListener('resize', resize);
 resize();
+
+// open straight into pairing with ?phone (handy for a TV or kiosk screen)
+if (new URLSearchParams(location.search).has('phone')) $('btnPhone').click();
 
 // ---------- loop ----------
 loadLevel(0);
